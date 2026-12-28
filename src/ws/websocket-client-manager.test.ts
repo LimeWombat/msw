@@ -1,5 +1,8 @@
 import { setMaxListeners } from 'node:events'
-import { WebSocketClientConnection } from '@mswjs/interceptors/WebSocket'
+import {
+  WebSocketClientConnection,
+  type WebSocketClientHandle,
+} from '@mswjs/interceptors/WebSocket'
 import type { WebSocketBroadcastChannelMessage } from './websocket-client-manager'
 import { WebSocketClientManager } from './websocket-client-manager'
 import { TestWebSocketTransport } from '../../test/support/ws-test-utils'
@@ -114,6 +117,34 @@ test('replays a "close" event coming from another runtime', async () => {
     // Must execute the requested operation on the connection.
     expect(connection.close).toHaveBeenCalledWith(1000, 'Normal closure')
     expect(connection.close).toHaveBeenCalledTimes(1)
+  })
+})
+
+test('does not return a promise from the close listener', async () => {
+  const manager = new WebSocketClientManager(channel)
+  let closeListener: ((event: Event) => unknown) | undefined
+  const client = {
+    id: 'client-1',
+    url: new URL('ws://localhost'),
+    send: vi.fn(),
+    close: vi.fn(),
+    addEventListener: vi.fn(
+      (type: string, listener: (event: Event) => unknown) => {
+        if (type === 'close') {
+          closeListener = listener
+        }
+      },
+    ),
+    removeEventListener: vi.fn(),
+  } as unknown as WebSocketClientHandle
+
+  await manager.addConnection(client)
+
+  expect(closeListener).toBeTypeOf('function')
+  expect(closeListener!(new Event('close'))).toBeUndefined()
+
+  await vi.waitFor(() => {
+    expect(Array.from(manager.clients)).toEqual([])
   })
 })
 
